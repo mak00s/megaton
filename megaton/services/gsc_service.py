@@ -183,9 +183,17 @@ class GSCService:
         backoff_factor: Optional[float] = None,
         clean: bool = False,
         verbose: bool = False,
+        scope: str = "overall",
+        type: str = "web",
+        data_state: str = "final",
+        aggregation_type: str = "auto",
     ) -> pd.DataFrame:
         if "searchAppearance" in dimensions and len(dimensions) != 1:
             raise ValueError("searchAppearance must be the only grouping dimension; use a filter for breakdowns")
+        from ..gsc_contract import validate_gsc_options
+        validate_gsc_options(scope=scope, type=type, dimensions=dimensions, filters=dimension_filter,
+                             metrics=metrics, start_date=start_date, data_state=data_state,
+                             aggregation_type=aggregation_type)
         client = self._get_client()
         max_retries = self._resolve_max_retries(max_retries)
         backoff_factor = self._resolve_backoff_factor(backoff_factor)
@@ -194,7 +202,9 @@ class GSCService:
             return pd.DataFrame()
 
         if metrics is None:
-            metrics = ["clicks", "impressions", "ctr", "position"]
+            metrics = ["clicks", "impressions", "ctr"]
+            if scope == "overall" and type not in ("discover", "googleNews"):
+                metrics.append("position")
 
         allowed_dims = constants.GSC_DIMENSIONS
         filter_dims = allowed_dims - {"month"}
@@ -255,9 +265,11 @@ class GSCService:
                 )
 
         all_rows = []
+        page_evidence = []
         exhausted = False
         for idx, site_candidate in enumerate(site_candidates):
             all_rows = []
+            page_evidence = []
             current_start = start_row
             total_rows = 0
             fallback_next = False
@@ -268,6 +280,8 @@ class GSCService:
                 if page_limit <= 0:
                     break
                 request_body = {
+                    "scope": scope, "type": type,
+                    "dataState": data_state, "aggregationType": aggregation_type,
                     "startDate": start_date,
                     "endDate": end_date,
                     "dimensions": api_dimensions,
@@ -354,6 +368,12 @@ class GSCService:
                     raise
 
                 rows = response.get("rows", [])
+                if not isinstance(rows, list):
+                    raise ValueError("Invalid GSC rows response")
+                page_evidence.append({"site_url": site_candidate, "start_row": current_start, "row_limit": page_limit,
+                    "rows": len(rows), "aggregation": response.get("responseAggregationType"),
+                    "missing_metrics": sum(not {"clicks", "impressions", "ctr"} <= row.keys() for row in rows),
+                    "metadata": response.get("metadata", {})})
                 if not rows:
                     exhausted = True
                     break
@@ -382,6 +402,7 @@ class GSCService:
             from ..query_metadata import COMPLETENESS_ATTR, QueryCompleteness
 
             frame = pd.DataFrame()
+            frame.attrs["gsc_pagination"] = page_evidence
             frame.attrs[COMPLETENESS_ATTR] = QueryCompleteness(
                 fetched_rows=0, row_limit=max_rows, status="complete" if exhausted else "unknown",
             ).to_dict()
@@ -389,6 +410,8 @@ class GSCService:
 
         data = []
         for idx, row in enumerate(all_rows):
+            if scope == "generativeAi" and not {"clicks", "impressions", "ctr"} <= row.keys():
+                raise ValueError("GSC generativeAi response missing required metrics")
             keys = row.get("keys", [])
             if len(keys) < len(api_dimensions):
                 if verbose:
@@ -399,12 +422,14 @@ class GSCService:
                 {
                     "clicks": row.get("clicks", 0),
                     "impressions": row.get("impressions", 0),
-                    "position": row.get("position", 0.0),
+                    **({"position": row["position"]} if "position" in row else {}),
                 }
             )
             data.append(row_data)
 
         df = pd.DataFrame(data)
+        if "position" in df and df["position"].isna().any():
+            df = df.drop(columns="position")
         from ..query_metadata import COMPLETENESS_ATTR, QueryCompleteness
 
         metadata = QueryCompleteness(
@@ -432,12 +457,14 @@ class GSCService:
                 denom = denom.replace(0, pd.NA)
                 df["ctr"] = (df.get("clicks", 0) / denom).fillna(0)
 
+        metrics = [m for m in metrics if m != "position" or "position" in df.columns]
         for metric in metrics:
             if metric not in df.columns:
                 df[metric] = 0
 
         ordered = [col for col in dimensions if col in df.columns] + metrics
         result = df[ordered]
+        result.attrs["gsc_pagination"] = page_evidence
         result.attrs[COMPLETENESS_ATTR] = metadata
         return result
 

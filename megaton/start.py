@@ -1253,9 +1253,6 @@ class Megaton:
                     raise TypeError("Pass either filter_d= or dimension_filter=, not both.")
                 dim_filter = filter_d if filter_d is not None else dimension_filter
 
-                if metrics is None:
-                    metrics = ["clicks", "impressions", "ctr", "position"]
-
                 start_date, end_date = self.parent._resolve_dates()
                 filters = self.parent._parse_dimension_filter(dim_filter)
 
