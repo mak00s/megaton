@@ -1948,3 +1948,30 @@ URL Seriesからドメインを抽出してラベルを推測します。
 - [cheatsheet.md](cheatsheet.md) - クイックリファレンス
 - [cookbook.md](cookbook.md) - 実用例集
 - [design.md](design.md) - 設計思想
+
+### Search Analytics performance scope
+
+GSC requests accept `scope="overall"` (default) or `scope="generativeAi"`, and
+`type="web"` (default), `webMultimodal`, `discover`, `googleNews`, `news`, `image`, `video`.
+This `scope` is a report selector, **not an OAuth permission**. Generative AI supports
+Web, Web multimodal and Discover, with history from 2026-05-18; grouping supports
+`date/page/country/device`, filters support `page/country/device`, and metrics are
+`clicks/impressions/ctr`. Query, month/hour/searchAppearance breakdowns and position
+are rejected for AI scope. Missing position is never zero-filled.
+`data_state` defaults to `final`; `aggregation_type` defaults to `auto`.
+
+```json
+{"schema_version":"1.0","source":"gsc","site_url":"https://example.com/",
+ "date_range":{"start":"2026-11-01","end":"2026-11-30"},
+ "dimensions":["date"],"type":"web","scope":"generativeAi",
+ "data_state":"final","aggregation_type":"auto","limit":100000}
+```
+
+Save as a request file and run `megaton query --params request.json --sa <approved-name>`.
+The same options pass through `mg.search.run(..., scope="generativeAi", type="web")`.
+An empty dimensions list requests totals. Zero rows from a successful exhausted
+request remain distinct from API/validation errors. Pagination evidence is retained
+as `df.attrs["gsc_pagination"]`; API top-row limitations still apply, so consumers
+must check independent totals before treating page breakdowns as exhaustive.
+See [official announcement](https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms)
+and [request reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).

@@ -101,7 +101,7 @@ def validate_query(raw: Mapping[str, Any]) -> dict[str, Any]:
     }[source]
     optional = {
         "ga4": {"limit", "filter_d", "filter_m", "sort"},
-        "gsc": {"limit", "filter_d", "page_to_path"},
+        "gsc": {"limit", "filter_d", "page_to_path", "scope", "type", "data_state", "aggregation_type"},
         "bigquery": {"location"},
     }[source]
     missing = required - params.keys()
@@ -124,7 +124,7 @@ def validate_query(raw: Mapping[str, Any]) -> dict[str, Any]:
     if period["start"] != start.isoformat() or period["end"] != end.isoformat() or start > end:
         raise QueryValidationError("dates must be YYYY-MM-DD and start <= end")
     params["date_range"] = {"start": start.isoformat(), "end": end.isoformat()}
-    params["dimensions"] = _fields(params["dimensions"], "dimensions", empty=source == "ga4")
+    params["dimensions"] = _fields(params["dimensions"], "dimensions", empty=source in {"ga4", "gsc"})
     allowed_dims = GSC_DIMENSIONS
     if source == "ga4":
         params["metrics"] = _fields(params["metrics"], "metrics")
@@ -160,6 +160,16 @@ def validate_query(raw: Mapping[str, Any]) -> dict[str, Any]:
                         raise ValueError("invalid GSC filter")
             except (ValueError, TypeError) as exc:
                 raise QueryValidationError("invalid GSC filter") from exc
+    if source == "gsc":
+        from .gsc_contract import validate_gsc_options
+        from .start import Megaton
+        try:
+            validate_gsc_options(scope=params.get("scope", "overall"), type=params.get("type", "web"),
+                dimensions=params["dimensions"], filters=Megaton.Search._parse_dimension_filter(params.get("filter_d")),
+                start_date=start.isoformat(), data_state=params.get("data_state", "final"),
+                aggregation_type=params.get("aggregation_type", "auto"))
+        except (TypeError, ValueError) as exc:
+            raise QueryValidationError(str(exc)) from exc
     if "sort" in params:
         sort = params["sort"]
         tokens = sort.split(",") if isinstance(sort, str) else sort
@@ -280,6 +290,7 @@ def run_query(
                 dimensions=request["dimensions"], limit=min(request["limit"], 25000),
                 max_rows=request["limit"],
                 filter_d=request.get("filter_d"),
+                **{key: request[key] for key in ("scope", "type", "data_state", "aggregation_type") if key in request},
             )
         if result is None or not isinstance(result.df, pd.DataFrame):
             raise RuntimeError("query did not return a DataFrame result")

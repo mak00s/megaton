@@ -40,7 +40,7 @@ relative-date templates and site aliases remain app features.
 | Source | Required fields | Optional fields |
 | --- | --- | --- |
 | `ga4` | `property_id`, `date_range`, `dimensions`, `metrics` | `limit`, `filter_d`, `filter_m`, `sort` |
-| `gsc` | `site_url`, `date_range`, `dimensions` | `limit`, `filter_d`, `page_to_path` |
+| `gsc` | `site_url`, `date_range`, `dimensions` | `limit`, `filter_d`, `page_to_path`, `scope`, `type`, `data_state`, `aggregation_type` |
 | `bigquery` (`bq` alias) | `project_id`, `sql` | `location` |
 
 `date_range` has exactly `start` and `end`, formatted YYYY-MM-DD, start <= end.
@@ -56,7 +56,25 @@ integers 1..100000: it caps the number of source rows fetched, including the
 last page. Results are not necessarily complete when the cap is reached.
 Notebook `mg.report.run(limit=...)` retains its page-size meaning; the new
 single-query API passes a separate `max_rows` to enforce its total cap.
-GA4 permits no dimensions for metric totals. GSC defaults to full page URLs.
+GA4 and GSC permit empty dimensions for metric totals. GSC defaults to full page URLs.
+
+GSC `scope` defaults to `overall`; `generativeAi` selects AI performance, not OAuth
+permissions. `type` defaults to `web`. AI permits `web`, `webMultimodal`, `discover`
+and grouping by `date`, `page`, `country`, `device`; filters permit `page`, `country`,
+`device`. Unknown scope/type and unsupported combinations fail validation before
+authentication. History starts 2026-05-18. AI returns clicks, impressions and CTR;
+query and position are unavailable. Missing position is never filled with zero.
+`data_state` defaults to `final`; `aggregation_type` defaults to `auto`.
+
+```json
+{"schema_version":"1.0","source":"gsc","site_url":"https://example.com/",
+ "date_range":{"start":"2026-11-01","end":"2026-11-30"},
+ "dimensions":["date"],"scope":"generativeAi","type":"web",
+ "filter_d":"page:contains:https://example.com/jp/","limit":100000}
+```
+
+See the [scope API contract](api-reference.md#search-analytics-performance-scope)
+for supported values and provider row-coverage limitations.
 
 GA4 filters accept a condition string or an `and`/`or`/`not` dict tree; plain
 lists are rejected. `sort` accepts a comma-separated string or a list of field
