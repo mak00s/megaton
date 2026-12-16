@@ -18,6 +18,7 @@ the existing table and text transforms. Import the public names from
 | `safe_divide(numerator, denominator, *, df=None, denominator_policy="nonzero")` | float or Series | Divide scalars or two named columns of `df` with an explicit denominator rule. |
 | `relative_change(current, previous, *, denominator_policy="nonzero")` | float | Return the fractional change between two scalars. |
 | `monthly_change(df, *, month, value, groups=None, lag=1, denominator_policy="nonzero")` | Series | Compare a value with its value exactly `lag` calendar months earlier. |
+| `monthly_lag(df, *, month, value, groups=None, lag=1)` | float64 Series | Look up the same group's value exactly `lag` calendar months earlier, allowing gaps in the monthly grid. |
 | `rolling_monthly(df, *, month, value, window, groups=None, agg="sum", min_periods=None)` | DataFrame with `value` and `complete` | Return a trailing sum or mean and indicate full window coverage. |
 | `monthly_ewma(df, *, month, value, halflife, groups=None)` | Series | Calculate an exponentially weighted moving average in monthly steps. |
 | `monthly_slope(df, *, month, value, window, groups=None, min_periods=None)` | Series | Fit a trailing least-squares line and return its slope in units per month. |
@@ -33,11 +34,10 @@ Flatten MultiIndex columns to unique labels before passing a DataFrame.
 
 `prepare_monthly` returns the group keys, monthly Period column, selected
 value columns, and Boolean `month_observed`. Flag mode adds `month_closed`.
-The analytical functions accept this grid or an equivalent dense grid with
-unique monthly Period keys. They validate those keys and continuity, calculate
-in calendar order, and align results to the supplied row positions and index,
-including repeated index labels. Preparation is where new rows are added.
-Input frames are unchanged.
+The analytical functions require unique monthly Period keys and a continuous
+grid. `monthly_lag` also accepts grids with gaps. Results align to the supplied
+row positions and index, including repeated index labels. Preparation is where
+new rows are added. Input frames are unchanged.
 
 Windows include their ending month. `window`, `lag`, and `periods` are positive
 integers up to 1,200 months, inclusive. This catches accidental requests beyond

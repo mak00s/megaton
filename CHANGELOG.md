@@ -4,6 +4,7 @@ Changes since `1.0.0`. For `0.x` history see `docs/changelog-archive.md`.
 
 ## Unreleased
 
+- Add `monthly_lag` to retrieve a prior calendar month's value in `megaton.transform`.
 - Add Search Analytics performance scope/type/data-state/aggregation options through
   the query CLI and notebook service. Default overall/Web preserves existing requests.
   Reject invalid AI dimensions/metrics/history combinations; never fabricate position.

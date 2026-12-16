@@ -1695,7 +1695,7 @@ Notebook からファイルをダウンロードします。
 
 ### Monthly transformations
 
-8関数を `megaton.transform` から import できます。列名は明示し、複数の系列を扱う場合は、準備と各計算に同じ `groups` を渡します。`groups` には1つの列名または列名の並びを指定できます。
+9関数を `megaton.transform` から import できます。列名は明示し、複数の系列を扱う場合は、準備と各計算に同じ `groups` を渡します。`groups` には1つの列名または列名の並びを指定できます。
 
 | 関数 | 戻り値と動作 |
 | --- | --- |
@@ -1703,13 +1703,14 @@ Notebook からファイルをダウンロードします。
 | `safe_divide(numerator, denominator, *, df=None, denominator_policy="nonzero")` | スカラー同士の商。`df` と2つの列名を渡す場合は Series。 |
 | `relative_change(current, previous, *, denominator_policy="nonzero")` | スカラーの変化率 `current / previous - 1`。10%増なら `0.10`。 |
 | `monthly_change(df, *, month, value, groups=None, lag=1, denominator_policy="nonzero")` | `lag` 暦月前の同じグループに対する変化率の Series。 |
+| `monthly_lag(df, *, month, value, groups=None, lag=1)` | `lag` 暦月前の同じグループの値を返す float64 の Series。その月の行または値がなければ NaN。 |
 | `rolling_monthly(df, *, month, value, window, groups=None, agg="sum", min_periods=None)` | 当月を含む `window` か月の `value` と `complete` を持つ DataFrame。`agg="mean"` で平均。 |
 | `monthly_ewma(df, *, month, value, halflife, groups=None)` | 月単位の半減期で平滑化した Series。最初の有効値で初期化し、欠損月を経過月として重みに反映しながら、その月の出力を欠損にします。 |
 | `monthly_slope(df, *, month, value, window, groups=None, min_periods=None)` | 当月までの窓で一次回帰した月あたりの傾きの Series。欠損を飛ばしても元の月間隔で回帰します。 |
 | `consecutive_months(df, *, month, condition, periods, groups=None)` | `condition` 列が `periods` か月以上連続して真なら真の Series。偽と欠損で連続をリセットします。 |
 
 - `prepare_monthly` は `YYYYMM`、`YYYY-MM`、日付、タイムゾーンなしの日時、月次 `Period` を `Period[M]` にそろえます。タイムゾーンつき日時は、利用するカレンダーのタイムゾーンに変換してからタイムゾーン情報を外してください。重複したグループと月の組はエラーです。
-- 準備した表はグループと月で並び、新しい RangeIndex を持ちます。補った月は値が欠損で `month_observed=False` です。元からある行は値が欠損でも `month_observed=True` です。各計算は欠月のない `Period[M]` の表を受け取り、入力の行位置と index に結果を合わせます。入力の表は変更しません。欠月があるデータで従来の行位置ベースの計算と結果が異なるのは、暦月で比較するための意図した差です。
+- 準備した表はグループと月で並び、新しい RangeIndex を持ちます。補った月は値が欠損で `month_observed=False` です。元からある行は値が欠損でも `month_observed=True` です。月次の計算は月列が `Period[M]` の表を受け取り、入力の行位置と index に結果を合わせます。`monthly_lag` は欠月がある表も受け取り、暦月で比較先を探します。ほかの月次の計算には欠月のない表を渡します。入力の表は変更しません。
 - 列が `MultiIndex` の表はエラーになります。先に列を平らにし、列名を一意にしてください。
 - 分母がゼロまたは欠損の場合、変化率と商は欠損です。既定の `"nonzero"` は負の分母を許可します。`"positive"` は正の分母だけを使います。数値は整数または浮動小数として渡します。`None`、`pd.NA`、NaN は欠損として扱い、無限大はエラーになります。数値文字列、`Decimal`、`Fraction` の変換は呼び出し側で行います。
 - `lag`、`window`、`periods` の上限は、月次報告の想定範囲を超える指定の取り違えを防ぐため、グループの有無にかかわらず1,200か月です。超える指定は `ValueError` になります。NumPy と pandas の整数スカラーは Python の整数に変換します。真偽値や整数以外はエラーになります。
@@ -1728,12 +1729,41 @@ relative_change(-1, -2, denominator_policy="positive")  # NaN
 
 ```python
 from datetime import date
+
+import pandas as pd
 from megaton.transform import monthly_change, prepare_monthly
 
+raw = pd.DataFrame({"month": ["2024-01", "2024-02", "2024-03"], "amount": [2, 4, 8]})
 grid = prepare_monthly(raw, month="month", values="amount",
                        closed_through=date(2024, 3, 15), incomplete="flag")
 closed = grid.loc[grid["month_closed"]].copy()
 closed["mom"] = monthly_change(closed, month="month", value="amount")
+```
+
+12か月前を末尾とする3か月の合計は、`rolling_monthly` で月ごとの3か月合計を作り、その列を `monthly_lag` に渡すと求められます。
+
+```python
+import pandas as pd
+from megaton.transform import monthly_lag, prepare_monthly, rolling_monthly
+
+raw = pd.DataFrame({"month": pd.period_range("2023-01", periods=15, freq="M"),
+                    "value": range(1, 16)})
+grid = prepare_monthly(raw, month="month", values="value")
+grid["sum_3m"] = rolling_monthly(grid, month="month", value="value", window=3)["value"]
+grid["sum_3m_last_year"] = monthly_lag(grid, month="month", value="sum_3m", lag=12)
+```
+
+`min_periods=1` では、3か月のうち有効な値が1つでもあれば合計を返します。たとえば、系列の先頭月に値があれば、その値が合計になり、`complete` は `False` です。`complete=True` の行は3か月すべての値を含みます。
+
+```python
+import pandas as pd
+from megaton.transform import prepare_monthly, rolling_monthly
+
+raw = pd.DataFrame({"month": ["2024-01", "2024-02", "2024-03"], "value": [2, 4, 8]})
+grid = prepare_monthly(raw, month="month", values="value")
+partial = rolling_monthly(grid, month="month", value="value", window=3, min_periods=1)
+grid["sum_3m_available"] = partial["value"]
+grid["sum_3m_complete"] = partial["complete"]
 ```
 
 CTR などを期間で集計するときは、分子と分母を別々に合計してから割ります。部分窓を使う場合は、片方が欠損した月を両方から除き、合計の対象月をそろえてください。実行例は次を参照してください。[Cookbook](cookbook.md#monthly-transformations)
@@ -1744,7 +1774,7 @@ CTR などを期間で集計するときは、分子と分母を別々に合計�
 
 `monthly_slope` の回帰テストでは、絶対値が1〜1e9の整数・小数と欠損を含む300件以上の窓を厳密な最小二乗解と比較し、非ゼロの参照値に対する相対誤差が `1e-12` 以内であることを確認しています。これはテストした条件での目安です。15桁以上離れた値の相殺はこの精度確認の対象外です。傾きがゼロに近いと、個々の積の丸めで相対誤差が大きくなることがあります。極端な値の計算結果は無限大や NaN になることがあります。
 
-ローリングの合計が `inf` になった場合は、その列を `monthly_change` に渡す前に無限大の扱いを決めてください。無限大の入力はエラーになります。
+ローリングの合計が `inf` になった場合は、その列を `monthly_change` や `monthly_lag` に渡す前に無限大の扱いを決めてください。無限大の入力はエラーになります。
 
 ### GA4 変換関数
 
