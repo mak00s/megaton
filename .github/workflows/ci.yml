@@ -7,7 +7,8 @@ on:
       - main
 
 jobs:
-  pytest:
+  pytest-matrix:
+    name: pytest (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,6 +27,20 @@ jobs:
           python -m pip install -e ".[dev]"
       - name: Run all tests
         run: python -m pytest tests/ -v --cov=megaton --cov-report=term-missing --cov-fail-under=70
+
+  pytest:
+    name: pytest
+    needs: [pytest-matrix]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check pytest matrix result
+        env:
+          PYTEST_MATRIX_RESULT: ${{ needs.pytest-matrix.result }}
+        run: |
+          if [ "$PYTEST_MATRIX_RESULT" != "success" ]; then
+            exit 1
+          fi
 
   typecheck:
     name: Type check (blocking)
