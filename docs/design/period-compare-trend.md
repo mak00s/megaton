@@ -320,7 +320,7 @@ dependency.
 
 Use synthetic data only. Compare missing masks explicitly and use tolerances
 for floating-point results. Run against the oldest declared pandas version
-(`pandas>=1.3`) where the supported Python combination permits it.
+(`pandas>=2.1.1`).
 
 ### Hand-calculated fixtures
 
