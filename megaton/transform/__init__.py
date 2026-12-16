@@ -1,5 +1,15 @@
 from .classify import classify_by_regex, infer_label_by_domain
 from .ga4 import classify_channel, convert_filter_to_event_scope
+from .monthly import (
+    consecutive_months,
+    monthly_change,
+    monthly_ewma,
+    monthly_slope,
+    prepare_monthly,
+    relative_change,
+    rolling_monthly,
+    safe_divide,
+)
 from .table import (
     dedup_by_key,
     fillna_int,
@@ -19,6 +29,14 @@ from .traffic import (
 )
 
 __all__ = [
+    "prepare_monthly",
+    "safe_divide",
+    "relative_change",
+    "monthly_change",
+    "rolling_monthly",
+    "monthly_ewma",
+    "monthly_slope",
+    "consecutive_months",
     "map_by_regex",
     "clean_url",
     "normalize_whitespace",

@@ -57,6 +57,7 @@ compatible. This additive contract is available starting with Megaton 2.5.0.
 - [SearchResult メソッドチェーン](#searchresult-メソッドチェーン)
 - [ReportResult メソッドチェーン](#reportresult-メソッドチェーン)
 - [Transform モジュール](#transform-モジュール)
+  - [Monthly transformations](#monthly-transformations)
 - [ユーティリティ](#ユーティリティ)
 
 ---
@@ -1691,6 +1692,59 @@ Notebook からファイルをダウンロードします。
 ---
 
 ## Transform モジュール
+
+### Monthly transformations
+
+8関数を `megaton.transform` から import できます。列名は明示し、複数の系列を扱う場合は、準備と各計算に同じ `groups` を渡します。`groups` には1つの列名または列名の並びを指定できます。
+
+| 関数 | 戻り値と動作 |
+| --- | --- |
+| `prepare_monthly(df, *, month, values, groups=None, bounds=None, gaps="keep", closed_through=None, incomplete="drop")` | 月次の DataFrame。`values` は1列または列名の並び。`bounds` は両端を含む月の組。`gaps="raise"` は範囲内に欠月があればエラー。 |
+| `safe_divide(numerator, denominator, *, df=None, denominator_policy="nonzero")` | スカラー同士の商。`df` と2つの列名を渡す場合は Series。 |
+| `relative_change(current, previous, *, denominator_policy="nonzero")` | スカラーの変化率 `current / previous - 1`。10%増なら `0.10`。 |
+| `monthly_change(df, *, month, value, groups=None, lag=1, denominator_policy="nonzero")` | `lag` 暦月前の同じグループに対する変化率の Series。 |
+| `rolling_monthly(df, *, month, value, window, groups=None, agg="sum", min_periods=None)` | 当月を含む `window` か月の `value` と `complete` を持つ DataFrame。`agg="mean"` で平均。 |
+| `monthly_ewma(df, *, month, value, halflife, groups=None)` | 月単位の半減期で平滑化した Series。最初の有効値で初期化し、欠損月を経過月として重みに反映しながら、その月の出力を欠損にします。 |
+| `monthly_slope(df, *, month, value, window, groups=None, min_periods=None)` | 当月までの窓で一次回帰した月あたりの傾きの Series。欠損を飛ばしても元の月間隔で回帰します。 |
+| `consecutive_months(df, *, month, condition, periods, groups=None)` | `condition` 列が `periods` か月以上連続して真なら真の Series。偽と欠損で連続をリセットします。 |
+
+- `prepare_monthly` は `YYYYMM`、`YYYY-MM`、日付、タイムゾーンなしの日時、月次 `Period` を `Period[M]` にそろえます。タイムゾーンつき日時は、利用するカレンダーのタイムゾーンに変換してからタイムゾーン情報を外してください。重複したグループと月の組はエラーです。
+- 準備した表はグループと月で並び、新しい RangeIndex を持ちます。補った月は値が欠損で `month_observed=False` です。元からある行は値が欠損でも `month_observed=True` です。各計算は欠月のない `Period[M]` の表を受け取り、入力の行位置と index に結果を合わせます。入力の表は変更しません。欠月があるデータで従来の行位置ベースの計算と結果が異なるのは、暦月で比較するための意図した差です。
+- 列が `MultiIndex` の表はエラーになります。先に列を平らにし、列名を一意にしてください。
+- 分母がゼロまたは欠損の場合、変化率と商は欠損です。既定の `"nonzero"` は負の分母を許可します。`"positive"` は正の分母だけを使います。数値は整数または浮動小数として渡します。`None`、`pd.NA`、NaN は欠損として扱い、無限大はエラーになります。数値文字列、`Decimal`、`Fraction` の変換は呼び出し側で行います。
+- `lag`、`window`、`periods` の上限は、月次報告の想定範囲を超える指定の取り違えを防ぐため、グループの有無にかかわらず1,200か月です。超える指定は `ValueError` になります。NumPy と pandas の整数スカラーは Python の整数に変換します。真偽値や整数以外はエラーになります。
+- ローリングと傾きの `min_periods=None` は窓全体に有効値を要求します。部分窓が必要なら `min_periods` を下げます。ローリングの `complete` は窓のすべての月に有効値があるとき真です。EWMA は `adjust=False` と `ignore_na=False` の重みづけに固定しています。ほかの重みづけは pandas の `ewm` を直接使ってください。
+
+`-2` から `-1` に値が上がったときも、`"nonzero"` の変化率は `-1 / -2 - 1` なので **-50%** です。正の基準値に対する率だけを表示したいときは `"positive"` を選びます。
+
+```python
+from megaton.transform import relative_change
+
+relative_change(-1, -2, denominator_policy="nonzero")   # -0.5
+relative_change(-1, -2, denominator_policy="positive")  # NaN
+```
+
+月の締め日は `closed_through` に、その日までの集計が完了したことを表す `datetime.date` を渡します。既定では月末が締め日より後の月を除外します。`incomplete="flag"` で `month_closed` を付け、計算対象を選べます。
+
+```python
+from datetime import date
+from megaton.transform import monthly_change, prepare_monthly
+
+grid = prepare_monthly(raw, month="month", values="amount",
+                       closed_through=date(2024, 3, 15), incomplete="flag")
+closed = grid.loc[grid["month_closed"]].copy()
+closed["mom"] = monthly_change(closed, month="month", value="amount")
+```
+
+CTR などを期間で集計するときは、分子と分母を別々に合計してから割ります。部分窓を使う場合は、片方が欠損した月を両方から除き、合計の対象月をそろえてください。実行例は次を参照してください。[Cookbook](cookbook.md#monthly-transformations)
+
+#### Numeric precision
+
+月次の計算には float64 を使います。桁が15桁以上異なる値を含む計算で相殺が起きると、小さな差が失われることがあります。非正規化数はゼロに丸められる場合があります。たとえば `[1e16, 1, -5e15]` の半減期1か月の EWMA は、厳密な漸化式では末尾が `0.25` ですが、float64 では `0.0` になります。
+
+`monthly_slope` の回帰テストでは、絶対値が1〜1e9の整数・小数と欠損を含む300件以上の窓を厳密な最小二乗解と比較し、非ゼロの参照値に対する相対誤差が `1e-12` 以内であることを確認しています。これはテストした条件での目安です。15桁以上離れた値の相殺はこの精度確認の対象外です。傾きがゼロに近いと、個々の積の丸めで相対誤差が大きくなることがあります。極端な値の計算結果は無限大や NaN になることがあります。
+
+ローリングの合計が `inf` になった場合は、その列を `monthly_change` に渡す前に無限大の扱いを決めてください。無限大の入力はエラーになります。
 
 ### GA4 変換関数
 

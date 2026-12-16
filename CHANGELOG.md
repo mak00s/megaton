@@ -8,6 +8,12 @@ Changes since `1.0.0`. For `0.x` history see `docs/changelog-archive.md`.
   the query CLI and notebook service. Default overall/Web preserves existing requests.
   Reject invalid AI dimensions/metrics/history combinations; never fabricate position.
 - Retain per-page pagination/final-state evidence for downstream receipt validation.
+- Add calendar-aligned monthly comparisons, rolling totals and coverage, EWMA,
+  slope, and consecutive-condition checks for pandas tables in `megaton.transform`.
+- Compute each rolling total, mean, and slope from its own window. Reject
+  MultiIndex columns, unsupported numeric scalars, and month counts over 1,200.
+- Normalize NumPy and pandas integer month counts, consistently reject missing
+  month labels, and compute centered slopes with float64 window operations.
 
 ## 2.9.0 - 2026-11-22
 
