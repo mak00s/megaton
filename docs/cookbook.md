@@ -356,11 +356,11 @@ df[['source', 'channel']] = ga4.classify_source_channel(
 
 ## Monthly transformations
 
-月次の素の表から前月比、前年同月比、直近12か月の合計（TTM）、直近3か月合計の前年同期比（YoY3M）を出します。
+月次の素の表から前月比、前年同月比、直近12か月の合計（TTM）、直近3か月合計の前年同期比（YoY3M）を出します。当年と前年の3か月合計を同じ行に並べます。
 
 ```python
 import pandas as pd
-from megaton.transform import monthly_change, prepare_monthly, rolling_monthly
+from megaton.transform import monthly_change, monthly_lag, prepare_monthly, rolling_monthly
 
 raw = pd.DataFrame({"month": pd.period_range("2023-01", periods=24, freq="M"), "amount": range(1, 25)})
 grid = prepare_monthly(raw, month="month", values="amount", gaps="keep")
@@ -368,7 +368,9 @@ grid["mom"] = monthly_change(grid, month="month", value="amount")
 grid["yoy"] = monthly_change(grid, month="month", value="amount", lag=12)
 grid["ttm"] = rolling_monthly(grid, month="month", value="amount", window=12)["value"]
 grid["sum3"] = rolling_monthly(grid, month="month", value="amount", window=3)["value"]
+grid["sum3_last_year"] = monthly_lag(grid, month="month", value="sum3", lag=12)
 grid["yoy_3m"] = monthly_change(grid, month="month", value="sum3", lag=12)
+comparison = grid[["month", "sum3", "sum3_last_year", "yoy_3m"]]
 ```
 
 TTM 同士を比べるなら、`monthly_change(grid, month="month", value="ttm", lag=12)` を使います。既定では、最初の11か月の TTM と最初の14か月の YoY3M は欠損です。部分窓を表示する場合は `min_periods` を指定し、`complete` も確認します。複数系列の場合は、準備と各計算に同じ `groups` を指定します。

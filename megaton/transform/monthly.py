@@ -282,9 +282,9 @@ def relative_change(current: object, previous: object, *, denominator_policy: st
     return safe_divide(current, previous, denominator_policy=denominator_policy) - 1
 
 
-def _grid_values(
+def _monthly_grid(
     df: pd.DataFrame, month: Hashable, groups: Columns | None, value: Hashable
-) -> tuple[pd.Series, pd.Series | None]:
+) -> tuple[pd.DataFrame, pd.Series | None]:
     group_columns = _names(groups)
     keys = [*group_columns, month]
     if len(set(keys)) != len(keys) or value in keys:
@@ -295,7 +295,13 @@ def _grid_values(
     if df[month].dtype != _MONTH:
         raise ValueError("Month column must have dtype Period[M]; use prepare_monthly first")
     frame = _sort_grid(df[columns].reset_index(drop=True), month, group_columns)
-    codes = _group_codes(frame, group_columns)
+    return frame, _group_codes(frame, group_columns)
+
+
+def _grid_values(
+    df: pd.DataFrame, month: Hashable, groups: Columns | None, value: Hashable
+) -> tuple[pd.Series, pd.Series | None]:
+    frame, codes = _monthly_grid(df, month, groups, value)
     if _has_gaps(frame[month], codes):
         raise ValueError("Monthly grid has gaps; use prepare_monthly first")
     return frame[value], codes
@@ -316,6 +322,30 @@ def monthly_change(
     current = _numbers(raw)
     previous = current.shift(lag) if codes is None else current.groupby(codes, sort=False).shift(lag)
     return _aligned(_divide_series(current, previous, denominator_policy) - 1, raw.index, df.index)
+
+
+def monthly_lag(
+    df: pd.DataFrame, *, month: Hashable, value: Hashable, groups: Columns | None = None,
+    lag: int = 1,
+) -> pd.Series:
+    """Return the same group's value exactly lag calendar months ago, if present."""
+    lag = _integer(lag, "lag")
+    frame, codes = _monthly_grid(df, month, groups, value)
+    current = _numbers(frame[value])
+    months = pd.PeriodIndex(frame[month])
+    try:
+        earlier = months - lag
+    except OverflowError:
+        # Map out-of-range targets to the NaT ordinal without overflowing int64.
+        ordinals = months.asi8.clip(pd.NaT.value + lag, None) - lag
+        earlier = pd.PeriodIndex(pd.arrays.PeriodArray(ordinals, dtype=_MONTH))
+    if codes is None:
+        previous = current.set_axis(months).reindex(earlier)
+    else:
+        keys = pd.MultiIndex.from_arrays([codes, months])
+        targets = pd.MultiIndex.from_arrays([codes, earlier])
+        previous = current.set_axis(keys).reindex(targets)
+    return _aligned(previous, frame.index, df.index)
 
 
 def _rolling(data, codes: pd.Series | None, window: int, min_periods: int):
