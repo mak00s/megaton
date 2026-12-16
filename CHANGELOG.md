@@ -4,6 +4,12 @@ Changes since `1.0.0`. For `0.x` history see `docs/changelog-archive.md`.
 
 ## Unreleased
 
+- Raise the minimum pandas version to 2.1.1, the oldest version the full test suite is
+  verified against. The previous floor (1.3) could not be installed on supported Python versions.
+- Raise the minimum gspread-dataframe version to 3.3.0; earlier versions fail to import with
+  the supported gspread versions.
+- Declare numpy (>=1.26.0), python-dateutil (>=2.8.2), and requests (>=2.25.0) as direct
+  dependencies. They were already imported directly and installed transitively.
 - Add `monthly_lag` to retrieve a prior calendar month's value in `megaton.transform`.
 - Add Search Analytics performance scope/type/data-state/aggregation options through
   the query CLI and notebook service. Default overall/Web preserves existing requests.
