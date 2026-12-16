@@ -354,6 +354,55 @@ df[['source', 'channel']] = ga4.classify_source_channel(
 )
 ```
 
+## Monthly transformations
+
+月次の素の表から前月比、前年同月比、直近12か月の合計（TTM）、直近3か月合計の前年同期比（YoY3M）を出します。
+
+```python
+import pandas as pd
+from megaton.transform import monthly_change, prepare_monthly, rolling_monthly
+
+raw = pd.DataFrame({"month": pd.period_range("2023-01", periods=24, freq="M"), "amount": range(1, 25)})
+grid = prepare_monthly(raw, month="month", values="amount", gaps="keep")
+grid["mom"] = monthly_change(grid, month="month", value="amount")
+grid["yoy"] = monthly_change(grid, month="month", value="amount", lag=12)
+grid["ttm"] = rolling_monthly(grid, month="month", value="amount", window=12)["value"]
+grid["sum3"] = rolling_monthly(grid, month="month", value="amount", window=3)["value"]
+grid["yoy_3m"] = monthly_change(grid, month="month", value="sum3", lag=12)
+```
+
+TTM 同士を比べるなら、`monthly_change(grid, month="month", value="ttm", lag=12)` を使います。既定では、最初の11か月の TTM と最初の14か月の YoY3M は欠損です。部分窓を表示する場合は `min_periods` を指定し、`complete` も確認します。複数系列の場合は、準備と各計算に同じ `groups` を指定します。
+
+### 期間の CTR
+
+分子のクリック数と分母の表示回数を別々に合計して割ります。ここでは、どちらかの値が欠損した月を両方から除いて、部分窓でも対象月をそろえます。
+
+```python
+from megaton.transform import safe_divide
+
+raw_rates = pd.DataFrame({"month": ["202401", "202402"], "clicks": [1, 3], "impressions": [2, 10]})
+rates = prepare_monthly(raw_rates, month="month", values=["clicks", "impressions"])
+
+def period_ctr(frame):
+    window = dict(month="month", window=2, min_periods=1)
+    totals = frame.assign(
+        clicks_total=rolling_monthly(frame, value="clicks", **window)["value"],
+        impressions_total=rolling_monthly(frame, value="impressions", **window)["value"],
+    )
+    return safe_divide("clicks_total", "impressions_total", df=totals).iloc[-1]
+
+full = period_ctr(rates)  # 4 / 12
+missing = rates.assign(impressions=rates["impressions"].where(rates["month"].eq(pd.Period("2024-02", "M"))))
+paired = missing["clicks"].notna() & missing["impressions"].notna()
+aligned = missing.assign(
+    clicks=missing["clicks"].where(paired), impressions=missing["impressions"].where(paired)
+)
+paired_ctr = period_ctr(aligned)  # 3 / 10
+unpaired_ctr = period_ctr(missing)  # 4 / 10
+```
+
+両月の値がそろっていれば、2月までの CTR は `4/12`（約33.3%）です。1月の表示回数だけが欠損した場合、両方を伏せると2月だけの `3/10`（30%）になります。伏せずに集計すると、分子に1月のクリック数が加わり `4/10`（40%）になります。
+
 ## Config: 閾値によるフィルタリング
 
 ```python
